@@ -1,4 +1,6 @@
-name: Build mod
+
+name: Build SCP Containment
+
 on:
   push:
   workflow_dispatch:
@@ -6,30 +8,76 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Java 8
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '8'
-      - name: Prepare project
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-forge-1.12.2-${{ runner.os }}
+          restore-keys: |
+            gradle-forge-1.12.2-
+
+      - name: Download Forge MDK
         run: |
           FORGE=1.12.2-14.23.5.2860
-          wget -O mdk.zip "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-mdk.zip"
+
+          curl -fL \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 5 \
+            --connect-timeout 30 \
+            --max-time 300 \
+            -o mdk.zip \
+            "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-mdk.zip"
+
           unzip -q mdk.zip -d mod
+
+      - name: Prepare SCP project
+        run: |
+          mkdir -p stage1
+
           unzip -q scpcontainment-stage1.zip -d stage1
+
           rm -rf mod/src
+
           cp -r stage1/project/. mod/
-      - name: Build
+
+          echo "Project files:"
+          find mod/src -type f | head -50
+
+          test -f mod/build.gradle
+          test -f mod/gradlew
+
+      - name: Build mod
         working-directory: mod
         run: |
-          set -o pipefail
           chmod +x gradlew
-          ./gradlew build --no-daemon --stacktrace 2>&1 | tee build.log
-      - uses: actions/upload-artifact@v6
+
+          ./gradlew build \
+            --no-daemon \
+            --stacktrace \
+            --max-workers=2 \
+            --info 2>&1 | tee build.log
+
+      - name: Upload build results
         if: always()
+        uses: actions/upload-artifact@v6
         with:
-          name: scpcontainment
+          name: scpcontainment-build
           path: |
             mod/build/libs/*.jar
             mod/build.log
+          if-no-files-found: warn
