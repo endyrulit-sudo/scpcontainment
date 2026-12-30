@@ -34,9 +34,7 @@ jobs:
         run: |
           FORGE=1.12.2-14.23.5.2860
 
-          curl -fL \
-            --retry 5 \
-            --retry-all-errors \
+          curl -fL --retry 5 --retry-all-errors \
             --retry-delay 5 \
             --connect-timeout 30 \
             --max-time 300 \
@@ -48,15 +46,10 @@ jobs:
       - name: Prepare SCP project
         run: |
           mkdir -p stage1
-
           unzip -q scpcontainment-stage1.zip -d stage1
 
           rm -rf mod/src
-
           cp -r stage1/project/. mod/
-
-          echo "Project files:"
-          find mod/src -type f | head -50
 
           test -f mod/build.gradle
           test -f mod/gradlew
@@ -66,18 +59,42 @@ jobs:
         run: |
           chmod +x gradlew
 
-          ./gradlew build \
+          set -o pipefail
+          ./gradlew clean build \
             --no-daemon \
             --stacktrace \
             --max-workers=2 \
             --info 2>&1 | tee build.log
 
+      - name: Find generated JAR
+        if: always()
+        run: |
+          echo "=== ALL JAR FILES ==="
+          find mod/build -type f -name "*.jar" -print || true
+
+          echo "=== BUILD LIBS ==="
+          ls -lah mod/build/libs/ || true
+
+      - name: Prepare artifacts
+        if: always()
+        run: |
+          mkdir -p output
+
+          find mod/build/libs -maxdepth 1 \
+            -type f -name "*.jar" \
+            ! -name "*-sources.jar" \
+            ! -name "*-dev.jar" \
+            -exec cp {} output/ \; 2>/dev/null || true
+
+          cp mod/build.log output/ 2>/dev/null || true
+
+          echo "=== FINAL OUTPUT ==="
+          ls -lah output/
+
       - name: Upload build results
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: scpcontainment-build
-          path: |
-            mod/build/libs/*.jar
-            mod/build.log
+          name: SCP-Containment-Breach
+          path: output/
           if-no-files-found: warn
