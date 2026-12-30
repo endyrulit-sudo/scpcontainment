@@ -1,0 +1,35 @@
+name: Build mod
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Prepare project
+        run: |
+          FORGE=1.12.2-14.23.5.2860
+          wget -O mdk.zip "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-mdk.zip"
+          unzip -q mdk.zip -d mod
+          unzip -q scpcontainment-stage1.zip -d stage1
+          rm -rf mod/src
+          cp -r stage1/project/. mod/
+      - name: Build
+        working-directory: mod
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew build --no-daemon --stacktrace 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: scpcontainment
+          path: |
+            mod/build/libs/*.jar
+            mod/build.log
